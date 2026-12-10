@@ -1,0 +1,54 @@
+name: Prepare latest images
+on:
+  workflow_dispatch:
+    inputs:
+      download:
+        description: Download and verify images temporarily (no redistribution)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Select latest platform releases and optionally verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOWNLOAD: ${{ inputs.download }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, subprocess, re, os, hashlib, tempfile
+          platforms = [
+              ('ZERO3W','fanhao375/microduck-replica',r'^microduck-replica-.*\.img\.xz$'),
+              ('A7Z','Liangjin5437/microduck-replica',r'^cubie-a7z-.*\.img\.xz$'),
+              ('OrangePi','Liangjin5437/microduck-replica',r'^microduck-orangepi-zero3w-.*\.img\.gz$'),
+          ]
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+              for platform,repo,pattern in platforms:
+                  raw=subprocess.check_output(['gh','api','--paginate','--slurp',f'repos/{repo}/releases?per_page=100'])
+                  releases=[r for page in json.loads(raw) for r in page if not r['draft']]
+                  candidates=[(r,a) for r in releases for a in r['assets'] if re.fullmatch(pattern,a['name'])]
+                  if not candidates:
+                      raise RuntimeError(f'No matching image: {platform}')
+                  r,a=max(candidates,key=lambda x:(x[0]['published_at'] or '',x[1]['created_at']))
+                  name='OneRobotAI-'+a['name']
+                  digest=a.get('digest') or ''
+                  out.write(f'## OneRobotAI MicroDuck · {platform}\n\nSource: {repo} / {r["tag_name"]}\n\nOriginal asset: {a["name"]}\n\nProposed filename: {name}\n\nBytes: {a["size"]}\n\nDigest: {digest}\n\n')
+                  out.write('Preview release: '+str(r['prerelease'])+'\n\n')
+                  if os.environ.get('DOWNLOAD')=='true':
+                      if not re.fullmatch(r'sha256:[0-9a-f]{64}',digest):
+                          raise RuntimeError('Missing trusted asset digest')
+                      with tempfile.TemporaryDirectory() as tmp:
+                          path=os.path.join(tmp,name)
+                          subprocess.run(['gh','release','download',r['tag_name'],'--repo',repo,'--pattern',a['name'],'--output',path],check=True)
+                          with open(path,'rb') as f:
+                              actual=hashlib.file_digest(f,'sha256').hexdigest()
+                          if actual!=digest.split(':')[1] or os.path.getsize(path)!=a['size']:
+                              raise RuntimeError('Image verification failed')
+                          out.write('Download and SHA256 verification passed. Temporary file removed.\n\n')
+                  out.write('Release notes pending review of upstream functionality and redistribution rights. No publication.\n\n')
+          PY
