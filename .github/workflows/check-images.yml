@@ -1,0 +1,21 @@
+name: Check upstream images
+on:
+  schedule:
+    - cron: '15 0 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for repo in fanhao375/microduck-replica Liangjin5437/microduck-replica; do
+            echo "### $repo" >> "$GITHUB_STEP_SUMMARY"
+            gh api --paginate "repos/$repo/releases?per_page=100" | jq -r '.[] | select(.draft == false) | . as $r | .assets[] | select(.name | test("\\.img(\\.|$)|\\.iso(\\.|$)"; "i")) | [$r.tag_name, .name, (.size|tostring), (.digest // "no digest")] | @tsv' >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "Inventory only. Redistribution requires documented permission and review. No image is downloaded or published." >> "$GITHUB_STEP_SUMMARY"
