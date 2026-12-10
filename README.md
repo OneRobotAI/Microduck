@@ -27,5 +27,3 @@
 ## 开源项目致谢
 
 本项目基于 Microduck相关开源项目，感谢原作者PollenRobotics及所有开源贡献者。
-
-软件跟进来源：[MicroDuck Replica](https://github.com/fanhao375/microduck-replica)，感谢该项目维护者及贡献者。本项目为独立第三方项目，未获原项目背书。
