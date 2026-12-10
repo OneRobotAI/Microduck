@@ -1,0 +1,78 @@
+name: Publish ZERO 3W image
+on:
+  workflow_dispatch:
+    inputs:
+      redistribution_confirmed:
+        description: Confirm redistribution rights for the complete selected image
+        type: boolean
+        default: false
+      approved_sha256:
+        description: SHA256 of the reviewed and approved image
+        type: string
+        required: false
+permissions:
+  contents: write
+concurrency:
+  group: zero3w-image-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Prepare verified ZERO 3W release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED: ${{ inputs.redistribution_confirmed }}
+          APPROVED_SHA: ${{ inputs.approved_sha256 }}
+        run: |
+          python3 - <<'PY'
+          import os, json, re, subprocess, hashlib, tempfile
+          repo = 'fanhao375/microduck-replica'
+          def gh(*args):
+              return subprocess.check_output(['gh', *args], text=True)
+          pages = json.loads(gh('api','--paginate','--slurp',f'repos/{repo}/releases?per_page=100'))
+          candidates = [(r,a) for page in pages for r in page if not r['draft'] and not r['prerelease'] for a in r['assets'] if re.fullmatch(r'microduck-replica-\d{8}[a-z]?\.img\.xz',a['name'])]
+          r,a = max(candidates,key=lambda x:(x[0]['published_at'] or '',x[1]['created_at']))
+          digest = a.get('digest') or ''
+          if not re.fullmatch(r'sha256:[0-9a-f]{64}',digest): raise RuntimeError('Missing digest')
+          sha = digest[7:]
+          version = re.search(r'\d{8}[a-z]?',a['name']).group()
+          filename = f'OneRobotAI-Microduck-ZERO3W-{version}.img.xz'
+          tag = f'image-ZERO3W-{sha[:16]}'
+          target = os.environ['GITHUB_REPOSITORY']
+          existing = [r for p in json.loads(gh('api','--paginate','--slurp',f'repos/{target}/releases?per_page=100')) for r in p]
+          if any(e['tag_name']==tag or any(x.get('digest')==digest for x in e['assets']) for e in existing):
+              print('Existing release; skipping')
+              raise SystemExit(0)
+          with tempfile.TemporaryDirectory() as tmp:
+              path = os.path.join(tmp,filename)
+              subprocess.run(['gh','release','download',r['tag_name'],'--repo',repo,'--pattern',a['name'],'--output',path],check=True)
+              with open(path,'rb') as f: actual = hashlib.file_digest(f,'sha256').hexdigest()
+              if actual != sha or os.path.getsize(path)!=a['size']: raise RuntimeError('Verification failed')
+              notes = f"""## 系统镜像
+          适用平台：Radxa ZERO 3W
+          
+          用于 MicroDuck 机器人系统部署、学习与二次开发。镜像内部程序保持原样，仅调整发布文件名与说明。具体功能及已知问题以上游版本说明为准。
+          
+          ## 烧录与校验
+          下载压缩镜像，使用支持该格式的烧录工具写入存储卡。烧录前核对 SHA256：`{sha}`。
+          
+          ## 来源与许可
+          上游版本：{repo} / {r['tag_name']}
+          {r['html_url']}
+          
+          保留原作者署名及各组件原始许可证；本镜像并非 OneRobotAI 独立开发。
+          """
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+                  f.write(notes+'\n\n下载及 SHA256 校验通过。\n')
+              if os.environ.get('APPROVED')!='true' or os.environ.get('APPROVED_SHA','').lower().strip()!=sha:
+                  print('Redistribution approval not recorded for this digest; no publication.')
+                  raise SystemExit(0)
+              checksum = path+'.sha256'
+              with open(checksum,'w') as f: f.write(f'{sha}  {filename}\n')
+              note_path = os.path.join(tmp,'notes.md')
+              with open(note_path,'w') as f: f.write(notes)
+              subprocess.run(['gh','release','create',tag,path,checksum,'--repo',target,'--target',os.environ['GITHUB_SHA'],'--title',f'OneRobotAI MicroDuck · Radxa ZERO 3W · {version}','--notes-file',note_path,'--draft'],check=True)
+              subprocess.run(['gh','release','edit',tag,'--repo',target,'--draft=false'],check=True)
+          PY
