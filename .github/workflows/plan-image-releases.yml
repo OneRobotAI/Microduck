@@ -8,6 +8,11 @@ on:
         description: Temporarily download and verify new images
         type: boolean
         default: false
+    inputs:
+      download:
+        description: Temporarily download and verify new images
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -19,9 +24,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DOWNLOAD: ${{ inputs.download }}
+          DOWNLOAD: ${{ inputs.download }}
         run: |
           python3 - <<'PY'
-          import os, json, re, subprocess, hashlib, tempfile
+          import os, json, re, subprocess, hashlib, tempfile, tempfile
           def releases(repo):
               raw = subprocess.check_output(['gh','api','--paginate','--slurp',f'repos/{repo}/releases?per_page=100'])
               return [r for page in json.loads(raw) for r in page]
