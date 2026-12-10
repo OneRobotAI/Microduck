@@ -1,5 +1,7 @@
 name: Publish ZERO 3W image
 on:
+  schedule:
+    - cron: '0 1 * * *'
   workflow_dispatch:
     inputs:
       redistribution_confirmed:
@@ -25,6 +27,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           APPROVED: ${{ inputs.redistribution_confirmed }}
           APPROVED_SHA: ${{ inputs.approved_sha256 }}
+          APPROVED_DIGESTS: ${{ vars.ZERO3W_APPROVED_SHA256 }}
         run: |
           python3 - <<'PY'
           import os, json, re, subprocess, hashlib, tempfile
@@ -33,6 +36,8 @@ jobs:
               return subprocess.check_output(['gh', *args], text=True)
           pages = json.loads(gh('api','--paginate','--slurp',f'repos/{repo}/releases?per_page=100'))
           candidates = [(r,a) for page in pages for r in page if not r['draft'] and not r['prerelease'] for a in r['assets'] if re.fullmatch(r'microduck-replica-\d{8}[a-z]?\.img\.xz',a['name'])]
+          if not candidates:
+              raise RuntimeError('No eligible ZERO 3W image found')
           r,a = max(candidates,key=lambda x:(x[0]['published_at'] or '',x[1]['created_at']))
           digest = a.get('digest') or ''
           if not re.fullmatch(r'sha256:[0-9a-f]{64}',digest): raise RuntimeError('Missing digest')
@@ -62,8 +67,12 @@ jobs:
           """
               with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
                   f.write(notes+'\n\n下载及 SHA256 校验通过。\n')
-              if os.environ.get('APPROVED')!='true' or os.environ.get('APPROVED_SHA','').lower().strip()!=sha:
+              manual_approval = os.environ.get('APPROVED')=='true' and os.environ.get('APPROVED_SHA','').lower().strip()==sha
+              stored_approval = sha in re.split(r'[\s,;]+', os.environ.get('APPROVED_DIGESTS','').lower().strip())
+              if not (manual_approval or stored_approval):
                   print('Redistribution approval not recorded for this digest; no publication.')
+                  with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+                      f.write('\n待确认发布授权；尚未公开发布。\n')
                   raise SystemExit(0)
               checksum = path+'.sha256'
               with open(checksum,'w') as f: f.write(f'{sha}  {filename}\n')
