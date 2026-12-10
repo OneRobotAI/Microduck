@@ -12,10 +12,11 @@
 
 ## 系统镜像
 
-- [Radxa ZERO 3W](https://github.com/fanhao375/microduck-replica/releases)
-- [Radxa Cubie A7Z / Orange Pi Zero 3W](https://github.com/Liangjin5437/microduck-replica/releases)
+计划支持 Radxa ZERO 3W、Radxa Cubie A7Z 和 Orange Pi Zero 3W。
 
-镜像及模型须遵守各发布者的许可，部分仅限个人非商业使用。
+[OneRobotAI 软件与镜像发布专区](https://github.com/OneRobotAI/Microduck/releases)
+
+镜像暂未发布，待确认分发许可并完成测试后更新。
 
 ## 项目规划
 
