@@ -3,18 +3,25 @@ on:
   schedule:
     - cron: '15 0 * * *'
   workflow_dispatch:
+    inputs:
+      download:
+        description: Temporarily download and verify new images
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Generate Chinese release planning summary
         env:
           GH_TOKEN: ${{ github.token }}
+          DOWNLOAD: ${{ inputs.download }}
         run: |
           python3 - <<'PY'
-          import os, json, re, subprocess, hashlib
+          import os, json, re, subprocess, hashlib, tempfile
           def releases(repo):
               raw = subprocess.check_output(['gh','api','--paginate','--slurp',f'repos/{repo}/releases?per_page=100'])
               return [r for page in json.loads(raw) for r in page]
@@ -35,11 +42,22 @@ jobs:
                   if not re.fullmatch(r'sha256:[0-9a-f]{64}',digest): raise RuntimeError('Missing digest: '+key)
                   version = re.sub(r'[^A-Za-z0-9._-]','-',r['tag_name'])
                   ext = '.img.xz' if a['name'].endswith('.xz') else '.img.gz'
-                  filename = f'OneRobotAI-Microduck-{key}-{version}{ext}'
+                  short = re.search(r'\d{8}(?:[a-z]|-r\d+)?',version)
+                  short = short.group() if short else version
+                  preview = re.search(r'preview\d+',version)
+                  if preview: short += '-'+preview.group()
+                  filename = f'OneRobotAI-Microduck-{key}-{short}{ext}'
                   tag = f'image-{key}-{digest[7:23]}'
                   duplicate = digest in digests or any(e['tag_name']==tag for e in existing)
                   out.write(f'## OneRobotAI MicroDuck · {platform}\n\n')
                   out.write(f'- 上游版本：{version}\n- 发布类型：{"预览版" if r["prerelease"] else "非预览版"}\n- 文件名：{filename}\n- 大小：{a["size"]} bytes\n- SHA256：`{digest[7:]}`\n- 建议标签：`{tag}`\n- 去重结果：{"已有对应摘要或标签，需核对" if duplicate else "未发现重复"}\n')
                   out.write(f'- 来源：{repo} / {version}\n- 镜像内容保持原样；功能、已知问题及许可待人工核对。\n- 校验文件拟用内容：`{digest[7:]}  {filename}`\n\n')
-                  out.write('仅生成发布规划，不下载、不创建 Release、不公开分发。\n\n')
+                  if os.environ.get('DOWNLOAD') == 'true' and not duplicate:
+                      with tempfile.TemporaryDirectory() as tmp:
+                          path = os.path.join(tmp,filename)
+                          subprocess.run(['gh','release','download',r['tag_name'],'--repo',repo,'--pattern',a['name'],'--output',path],check=True)
+                          with open(path,'rb') as f: actual = hashlib.file_digest(f,'sha256').hexdigest()
+                          if actual != digest[7:] or os.path.getsize(path) != a['size']: raise RuntimeError('Verification failed: '+key)
+                          out.write('下载及 SHA256 校验通过，临时文件已删除。\n\n')
+                  out.write('不创建 Release、不公开分发；分发许可须另行确认。\n\n')
           PY
