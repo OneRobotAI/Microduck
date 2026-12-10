@@ -12,7 +12,9 @@
 
 ## 系统镜像
 
-计划支持 Radxa ZERO 3W、Radxa Cubie A7Z 和 Orange Pi Zero 3W。
+当前优先支持 Radxa ZERO 3W。
+
+Radxa Cubie A7Z 和 Orange Pi Zero 3W 暂处于跟踪与测试阶段，暂不发布镜像。
 
 [OneRobotAI 软件与镜像发布专区](https://github.com/OneRobotAI/Microduck/releases)
 
