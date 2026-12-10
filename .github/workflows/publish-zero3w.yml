@@ -58,11 +58,7 @@ jobs:
           ## 烧录与校验
           下载压缩镜像，使用支持该格式的烧录工具写入存储卡。烧录前核对 SHA256：`{sha}`。
           
-          ## 来源与许可
-          上游版本：{repo} / {r['tag_name']}
-          {r['html_url']}
-          
-          保留原作者署名及各组件原始许可证；本镜像并非 OneRobotAI 独立开发。
+          镜像来源：[{repo} · {r['tag_name']}]({r['html_url']})，保留原作者署名及各组件原始许可证。
           """
               with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
                   f.write(notes+'\n\n下载及 SHA256 校验通过。\n')
