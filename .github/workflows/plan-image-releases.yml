@@ -1,0 +1,45 @@
+name: Plan image releases
+on:
+  schedule:
+    - cron: '15 0 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate Chinese release planning summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os, json, re, subprocess, hashlib
+          def releases(repo):
+              raw = subprocess.check_output(['gh','api','--paginate','--slurp',f'repos/{repo}/releases?per_page=100'])
+              return [r for page in json.loads(raw) for r in page]
+          existing = releases(os.environ['GITHUB_REPOSITORY'])
+          digests = {a.get('digest') for r in existing for a in r['assets']}
+          platforms = [
+              ('ZERO3W','Radxa ZERO 3W','fanhao375/microduck-replica',r'^microduck-replica-.*\.img\.xz$'),
+              ('A7Z','Radxa Cubie A7Z','Liangjin5437/microduck-replica',r'^cubie-a7z-.*\.img\.xz$'),
+              ('OrangePi','Orange Pi Zero 3W','Liangjin5437/microduck-replica',r'^microduck-orangepi-zero3w-.*\.img\.gz$')]
+          cache = {}
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+              for key, platform, repo, pattern in platforms:
+                  if repo not in cache: cache[repo] = releases(repo)
+                  candidates = [(r,a) for r in cache[repo] if not r['draft'] for a in r['assets'] if re.fullmatch(pattern,a['name'])]
+                  if not candidates: raise RuntimeError('No image: '+key)
+                  r,a = max(candidates,key=lambda x:(x[0]['published_at'] or '',x[1]['created_at']))
+                  digest = a.get('digest') or ''
+                  if not re.fullmatch(r'sha256:[0-9a-f]{64}',digest): raise RuntimeError('Missing digest: '+key)
+                  version = re.sub(r'[^A-Za-z0-9._-]','-',r['tag_name'])
+                  ext = '.img.xz' if a['name'].endswith('.xz') else '.img.gz'
+                  filename = f'OneRobotAI-Microduck-{key}-{version}{ext}'
+                  tag = f'image-{key}-{digest[7:23]}'
+                  duplicate = digest in digests or any(e['tag_name']==tag for e in existing)
+                  out.write(f'## OneRobotAI MicroDuck · {platform}\n\n')
+                  out.write(f'- 上游版本：{version}\n- 发布类型：{"预览版" if r["prerelease"] else "非预览版"}\n- 文件名：{filename}\n- 大小：{a["size"]} bytes\n- SHA256：`{digest[7:]}`\n- 建议标签：`{tag}`\n- 去重结果：{"已有对应摘要或标签，需核对" if duplicate else "未发现重复"}\n')
+                  out.write(f'- 来源：{repo} / {version}\n- 镜像内容保持原样；功能、已知问题及许可待人工核对。\n- 校验文件拟用内容：`{digest[7:]}  {filename}`\n\n')
+                  out.write('仅生成发布规划，不下载、不创建 Release、不公开分发。\n\n')
+          PY
