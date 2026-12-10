@@ -8,6 +8,12 @@
 
 欢迎广大机器人爱好者、高校师生及开发者一起交流学习。
 
+| 微信技术交流群 | 淘宝店铺 | B站：OneRobot机器人 |
+| :---: | :---: | :---: |
+| <img src="https://raw.githubusercontent.com/OneRobotAI/Microduck/main/%E5%BE%AE%E4%BF%A1.JPEG" width="180" alt="微信群二维码"> | <img src="https://raw.githubusercontent.com/OneRobotAI/Microduck/main/%E6%B7%98%E5%AE%9D.PNG" width="180" alt="淘宝店铺二维码"> | <img src="https://raw.githubusercontent.com/OneRobotAI/Microduck/main/B%E7%AB%99.JPEG" width="180" alt="B站二维码"> |
+
+微信交流群二维码有效期至 12 月 17 日前，请关注仓库中的最新二维码。
+
 [B站：OneRobot机器人](https://space.bilibili.com/3690998465038537)
 
 ## 系统镜像
@@ -18,7 +24,7 @@ Radxa Cubie A7Z 和 Orange Pi Zero 3W 暂处于跟踪与测试阶段，暂不发
 
 [OneRobotAI 软件与镜像发布专区](https://github.com/OneRobotAI/Microduck/releases)
 
-镜像暂未发布，待确认分发许可并完成测试后更新。
+Radxa ZERO 3W 镜像已发布，请前往发布专区下载。
 
 ## 项目规划
 
