@@ -47,9 +47,13 @@ jobs:
           tag = f'image-ZERO3W-{sha[:16]}'
           target = os.environ['GITHUB_REPOSITORY']
           existing = [r for p in json.loads(gh('api','--paginate','--slurp',f'repos/{target}/releases?per_page=100')) for r in p]
-          if any(e['tag_name']==tag or any(x.get('digest')==digest for x in e['assets']) for e in existing):
+          if any(not e['draft'] and any(x.get('digest')==digest for x in e['assets']) for e in existing):
               print('Existing release; skipping')
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+                  f.write(f'已发布相同镜像（{version}），自动跳过。\n')
               raise SystemExit(0)
+          if any(e['tag_name']==tag for e in existing):
+              raise RuntimeError('Release tag already exists without a verified published asset; inspect existing release before retrying')
           with tempfile.TemporaryDirectory() as tmp:
               path = os.path.join(tmp,filename)
               subprocess.run(['gh','release','download',r['tag_name'],'--repo',repo,'--pattern',a['name'],'--output',path],check=True)
