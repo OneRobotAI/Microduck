@@ -27,6 +27,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           APPROVED: ${{ inputs.redistribution_confirmed }}
           APPROVED_SHA: ${{ inputs.approved_sha256 }}
+          APPROVED_UPSTREAM: ${{ vars.ZERO3W_APPROVED_UPSTREAM }}
           APPROVED_DIGESTS: ${{ vars.ZERO3W_APPROVED_SHA256 }}
         run: |
           python3 - <<'PY'
@@ -73,7 +74,8 @@ jobs:
                   f.write(notes+'\n\n下载及 SHA256 校验通过。\n')
               manual_approval = os.environ.get('APPROVED')=='true' and os.environ.get('APPROVED_SHA','').lower().strip()==sha
               stored_approval = sha in re.split(r'[\s,;]+', os.environ.get('APPROVED_DIGESTS','').lower().strip())
-              if not (manual_approval or stored_approval):
+              standing_approval = os.environ.get('APPROVED_UPSTREAM','').strip() == repo
+              if not (manual_approval or stored_approval or standing_approval):
                   print('Redistribution approval not recorded for this digest; no publication.')
                   with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
                       f.write('\n待确认发布授权；尚未公开发布。\n')
@@ -84,4 +86,6 @@ jobs:
               with open(note_path,'w') as f: f.write(notes)
               subprocess.run(['gh','release','create',tag,path,checksum,'--repo',target,'--target',os.environ['GITHUB_SHA'],'--title',f'OneRobotAI MicroDuck · Radxa ZERO 3W · {version}','--notes-file',note_path,'--draft'],check=True)
               subprocess.run(['gh','release','edit',tag,'--repo',target,'--draft=false'],check=True)
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+                  f.write(f'\n新版镜像（{version}）已公开发布。\n')
           PY
