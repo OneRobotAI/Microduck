@@ -75,8 +75,14 @@ class SkillValidationTests(unittest.TestCase):
         self.assertTrue(hasattr(commands, "experiment_for"), "recipe experiment whitelist is missing")
         self.assertEqual(commands.experiment_for(run), EXPERIMENT)
         argv = commands.build_train_argv(run, Path("/engine"))
-        for flag, value in (("--env.commands.twist.support-side", "right"), ("--env.commands.twist.lift-height-m", "0.01"), ("--env.commands.twist.hold-seconds", "3.0"), ("--env.scene.num-envs", "256")):
-            self.assertEqual(argv[argv.index(flag) + 1], value)
+        self.assertIn("mjlab_microduck.studio_train", argv)
+        self.assertEqual(argv[argv.index("--num-envs") + 1], "256")
+        overrides = commands.train_overrides(run)
+        self.assertEqual(overrides["env.commands.twist.support_side"], "right")
+        self.assertEqual(overrides["env.commands.twist.lift_height_m"], 0.01)
+        self.assertEqual(overrides["env.commands.twist.hold_seconds"], 3.0)
+        with_overrides = commands.build_train_argv(run, Path("/engine"), overrides_path=Path("/engine/ov.json"))
+        self.assertEqual(with_overrides[with_overrides.index("--overrides-json") + 1], "/engine/ov.json")
         for changed in ({"task_id": "Mjlab-Velocity-Flat-MicroDuck-HD1910"}, {"recipe_id": "unknown"}, {"skill": {"hold_seconds": True}}):
             with self.subTest(changed=changed), self.assertRaises(StudioError):
                 commands.build_train_argv({**run, **changed}, Path("/engine"))
@@ -84,7 +90,7 @@ class SkillValidationTests(unittest.TestCase):
         with self.assertRaises(StudioError):
             commands.build_train_argv(run, Path("/engine"), wrong)
         right = Path("/engine/logs/rsl_rl") / EXPERIMENT / "source/model_4.pt"
-        self.assertIn("--agent.load-checkpoint", commands.build_train_argv(run, Path("/engine"), right))
+        self.assertIn("--load-checkpoint", commands.build_train_argv(run, Path("/engine"), right))
 
     def test_archived_command_contract_matches_engine_helper(self):
         path = Path(__file__).resolve().parents[2] / "training/src/mjlab_microduck/balance_parameters.py"
@@ -210,18 +216,27 @@ class SkillServiceTests(unittest.TestCase):
         stored.update(mode="real", engine_log_dir=str(folder), checkpoints=[{"id": "model-4", "iteration": 4, "task_id": TASK, "demo": False, "name": path.name, "engine_path": str(path)}])
         summary = {"demo": False, "trials": 8, "successes": 0, "success_rate": 0.0, "skill": run["skill"], "trial_results": [{"success": False}] * 8, "note": "Physics measured failure"}
         arguments = []
+        sample = Path(__file__).resolve().parents[3] / "deploy/walk_5249/deployment-contract.json"
         def engine_child(actual_run, argv):
             arguments.append(argv)
-            skill_file = Path(argv[argv.index("--balance-config") + 1])
-            self.assertEqual(json.loads(skill_file.read_text()), run["skill"])
             if "--output-dir" in argv:
+                skill_file = Path(argv[argv.index("--balance-config") + 1])
+                self.assertEqual(json.loads(skill_file.read_text()), run["skill"])
                 output = Path(argv[argv.index("--output-dir") + 1])
                 (output / "rollout.mp4").write_bytes(b"video fixture")
                 (output / "evaluation.json").write_text(json.dumps(summary))
                 self.assertEqual(argv[argv.index("--seed") + 1], "42")
                 self.assertNotIn("--steps", argv)
-            else:
+            elif "--onnx-file" in argv:
+                skill_file = Path(argv[argv.index("--balance-config") + 1])
+                self.assertEqual(json.loads(skill_file.read_text()), run["skill"])
                 Path(argv[argv.index("--onnx-file") + 1]).write_bytes(b"onnx fixture")
+            elif "--out" in argv:
+                contract = json.loads(sample.read_text(encoding="utf-8"))
+                contract["task"] = actual_run["task_id"]
+                Path(argv[argv.index("--out") + 1]).write_text(json.dumps(contract), encoding="utf-8")
+            else:
+                self.fail(f"unexpected engine call: {argv}")
         self.service.mode = "real"
         self.service._environment["ready"] = True
         try:

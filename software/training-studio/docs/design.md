@@ -8,11 +8,12 @@ Approved direction: an independent English-named folder under `software`, a Chin
 - HD1910 flat and rough velocity recipes; flat is the initial recommendation. Both are simulation baselines, not certified hardware policies.
 - An environment check before real training. Windows can run the explicitly marked CPU demonstration; real training requires the existing Linux/NVIDIA environment and frozen engine dependencies.
 - A short run is always 64 environments / 5 iterations and only checks the pipeline. Formal training is a separate choice and requires a successful short run for the same recipe and effective configuration family.
-- Basic fields: name, recipe, smoke/formal run, optional duck profile. Advanced fields only expose actual engine arguments: environment count, iteration limit, save interval, seed, learning rate. No decorative controls for unsupported rewards.
+- Basic fields: name, recipe, smoke/formal run, optional duck profile. Advanced fields come from `GET /api/schema` and expose engine-backed values only: PPO, network, reward weights and randomization ranges (36 items in four groups), plus environment count, iteration limit, save interval, seed and learning rate. No decorative controls for unsupported rewards.
+- Overrides are flat dotted keys (`agent.algorithm.entropy_coef`, `env.rewards.*.weight`), validated server-side against the same schema, archived in the run and passed to the engine as a JSON patch file. They join the short-run matching family, so changing them requires a new matching short run.
 - A persistent run list, real logs/iteration metrics, saved checkpoints, and a detail page. Refreshing or closing the browser must not stop a run.
 - Linux pause uses process-group SIGSTOP/SIGCONT and retains memory; it does not stop GPU rental billing. Stopping retains already-written checkpoints. Continuing a stopped run creates a new run from a selected checkpoint. No claim that an interrupt saves the current iteration.
 - Checkpoint evaluation runs a bounded MuJoCo rollout on the GPU machine and records a video. An untrained CAD preview is labeled as a model preview. Demonstration animation is explicitly labeled as a motion illustration, never inference evidence.
-- Export uses the existing `scripts/export.py` with its embedded observation normalizer, then packages ONNX, effective configuration, optional profile, source/checkpoint provenance and available evaluation evidence. Demonstration export contains no fake ONNX or PT file.
+- Export uses the existing `scripts/export.py` with its embedded observation normalizer, then `mjlab_microduck.studio_contract` derives a deployment contract from the live environment config. Real exports produce `policy-studio.zip` (`policy.onnx`, `manifest.json`, `deployment-contract.json`, `model-info.json`) importable by robot Studio, while `policy-bundle.zip` keeps checkpoints, effective configuration, optional profile, source provenance and available evaluation evidence. Packages are pre-checked with the same rules as `studio/model_package.py`; `robotd validate-policy` remains authoritative. Demonstration export contains no fake ONNX or PT file.
 - Duck profile data is archived and summarized for compatibility review. Calibration, masses and inertia are not silently applied to physics.
 - One active GPU operation at a time. Invalid transitions and mismatched checkpoints are rejected by the server.
 
@@ -31,16 +32,17 @@ Default listener is loopback. Non-loopback hosting requires an explicit access t
 ## API contract (v1)
 
 - `GET /api/state`: `{mode, environment, recipes, runs, active_run_id}`.
+- `GET /api/schema?recipe={id}`: `{recipe_id, groups:[{id,title,params:[{key,label,type,default,min?,max?,step?,options?,unit?,help?}]}]}`; only this endpoint accepts a query string.
 - `GET /api/environment`: environment diagnostic.
 - `GET /api/runs/{id}`: full run, `metrics`, `checkpoints`, `logs` and effective `config`.
-- `POST /api/runs`: `{name, recipe_id, kind, config, profile?}` → `{run}` (201). `kind` is `smoke` or `train`.
+- `POST /api/runs`: `{name, recipe_id, kind, config, profile?, skill?, overrides?}` → `{run}` (201). `kind` is `smoke` or `train`.
 - `POST /api/runs/{id}/pause|resume|stop`: `{run}`. A paused resume continues its process; a stopped resume accepts `{checkpoint_id}` and returns the new run.
 - `POST /api/runs/{id}/evaluate|export`: `{checkpoint_id}` → `{run}`; operation progress appears in detail `operation`.
 - `GET /api/artifacts/{id}/{relative-path}`: contained downloadable artifact, including video or model package.
 - `GET /shared/...`: explicitly allowlisted sibling Studio viewer assets only.
 - Errors: `{error, detail?}`, HTTP 400/401/403/404/409 as appropriate. Optional token header `X-Studio-Token`.
 
-Run fields: `id,name,recipe_id,task_id,kind,mode,status,phase,created_at,updated_at,config,progress:{iteration,total,elapsed_seconds},metrics:[],checkpoints:[],logs:[],operation?,error?,parent_id?`. A metric has `iteration,reward?,episode_length?,fps?`. A checkpoint has `id,iteration,name,created_at,video_url?,export_url?,demo?`. Statuses: `starting,running,paused,stopping,stopped,completed,failed,interrupted`; an operation can be `running,completed,failed`.
+Run fields: `id,name,recipe_id,task_id,kind,mode,status,phase,created_at,updated_at,config,skill,overrides,progress:{iteration,total,elapsed_seconds},metrics:[],checkpoints:[],logs:[],operation?,error?,parent_id?`. A metric has `iteration,reward?,episode_length?,fps?`. A checkpoint has `id,iteration,name,created_at,video_url?,export_url?,demo?`. Statuses: `starting,running,paused,stopping,stopped,completed,failed,interrupted`; an operation can be `running,completed,failed`.
 
 Recipe fields: `id,title,description,task_id,defaults:{num_envs,iterations,save_interval,seed,learning_rate},hardware,validation`. Environment: `ready,pause_supported,checks:[{name,ok,detail}],gpu?,training_root`.
 

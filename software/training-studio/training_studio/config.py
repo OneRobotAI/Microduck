@@ -120,6 +120,168 @@ def validate_config(config, kind):
     return result
 
 
+_PARAM_GROUPS = [
+    {"id": "ppo", "title": "PPO 优化", "params": [
+        {"key": "agent.algorithm.num_learning_epochs", "label": "学习轮数", "type": "number",
+         "default": 5, "min": 1, "max": 20, "step": 1, "integer": True,
+         "help": "每批数据的 PPO 优化轮数；过大容易过拟合当前批次。"},
+        {"key": "agent.algorithm.num_mini_batches", "label": "小批次数", "type": "number",
+         "default": 4, "min": 1, "max": 16, "step": 1, "integer": True,
+         "help": "每轮把数据切成多少小批；num_envs 必须能被它整除。"},
+        {"key": "agent.algorithm.gamma", "label": "折扣因子 γ", "type": "number",
+         "default": 0.99, "min": 0.8, "max": 0.9999, "step": 0.001,
+         "help": "越大越看重长期回报。"},
+        {"key": "agent.algorithm.lam", "label": "GAE λ", "type": "number",
+         "default": 0.95, "min": 0.8, "max": 0.999, "step": 0.001,
+         "help": "优势估计的偏差/方差权衡。"},
+        {"key": "agent.algorithm.entropy_coef", "label": "熵奖励", "type": "number",
+         "default": 0.01, "min": 0.0, "max": 0.1, "step": 0.001,
+         "help": "越大探索越多；太大会学不会稳定步态。"},
+        {"key": "agent.algorithm.desired_kl", "label": "目标 KL", "type": "number",
+         "default": 0.01, "min": 0.001, "max": 0.1, "step": 0.001,
+         "help": "自适应学习率用它约束策略更新幅度。"},
+        {"key": "agent.algorithm.clip_param", "label": "裁剪系数", "type": "number",
+         "default": 0.2, "min": 0.05, "max": 0.5, "step": 0.01,
+         "help": "PPO 策略比率裁剪范围。"},
+        {"key": "agent.algorithm.value_loss_coef", "label": "价值损失系数", "type": "number",
+         "default": 1.0, "min": 0.0, "max": 5.0, "step": 0.1,
+         "help": "价值网络损失的权重。"},
+        {"key": "agent.algorithm.max_grad_norm", "label": "梯度裁剪", "type": "number",
+         "default": 1.0, "min": 0.1, "max": 10.0, "step": 0.1,
+         "help": "梯度范数上限，防止一次更新过大。"},
+    ]},
+    {"id": "network", "title": "网络结构", "params": [
+        {"key": "agent.actor.hidden_dims", "label": "隐藏层维度", "type": "vector",
+         "default": [512, 256, 128], "length": 3, "min": 16, "max": 2048,
+         "help": "用逗号分隔，例如 512,256,128。改动越大越吃显存。"},
+        {"key": "agent.actor.activation", "label": "激活函数", "type": "select",
+         "default": "elu", "options": [{"value": "elu", "label": "ELU"},
+                                       {"value": "relu", "label": "ReLU"},
+                                       {"value": "tanh", "label": "Tanh"}],
+         "help": "默认 ELU 与现有策略一致。"},
+        {"key": "agent.num_steps_per_env", "label": "每环境步数", "type": "number",
+         "default": 24, "min": 8, "max": 64, "step": 1, "integer": True,
+         "help": "每次采样每个环境走多少步；越大越稳但更慢。"},
+    ]},
+    {"id": "rewards", "title": "奖励权重", "params": [
+        {"key": "env.rewards.track_linear_velocity.weight", "label": "线速度跟踪", "type": "number",
+         "default": 2.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "跟随前进/侧移速度目标。"},
+        {"key": "env.rewards.track_angular_velocity.weight", "label": "角速度跟踪", "type": "number",
+         "default": 2.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "跟随转向速度目标。"},
+        {"key": "env.rewards.upright.weight", "label": "保持直立", "type": "number",
+         "default": 2.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "躯干保持竖直。"},
+        {"key": "env.rewards.pose.weight", "label": "姿态", "type": "number",
+         "default": 1.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "贴合默认站姿。"},
+        {"key": "env.rewards.body_ang_vel.weight", "label": "躯干角速度（惩罚）", "type": "number",
+         "default": -0.05, "min": -10.0, "max": 10.0, "step": 0.01, "help": "抑制躯干乱晃，通常为负。"},
+        {"key": "env.rewards.angular_momentum.weight", "label": "角动量（惩罚）", "type": "number",
+         "default": -0.02, "min": -10.0, "max": 10.0, "step": 0.01, "help": "抑制整体旋转，通常为负。"},
+        {"key": "env.rewards.dof_pos_limits.weight", "label": "关节限位（惩罚）", "type": "number",
+         "default": -1.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "靠近关节限位时惩罚。"},
+        {"key": "env.rewards.action_rate_l2.weight", "label": "动作平滑（惩罚）", "type": "number",
+         "default": -0.1, "min": -10.0, "max": 10.0, "step": 0.01, "help": "抑制相邻两步动作突变。"},
+        {"key": "env.rewards.air_time.weight", "label": "腾空时间", "type": "number",
+         "default": 3.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "鼓励抬脚腾空，形成步幅。"},
+        {"key": "env.rewards.foot_clearance.weight", "label": "离地高度（惩罚）", "type": "number",
+         "default": -2.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "偏离目标离地高度时惩罚。"},
+        {"key": "env.rewards.foot_swing_height.weight", "label": "摆腿高度（惩罚）", "type": "number",
+         "default": -0.25, "min": -10.0, "max": 10.0, "step": 0.05, "help": "摆动腿高度偏差惩罚。"},
+        {"key": "env.rewards.foot_slip.weight", "label": "脚底打滑（惩罚）", "type": "number",
+         "default": -0.1, "min": -10.0, "max": 10.0, "step": 0.01, "help": "支撑脚滑动惩罚。"},
+        {"key": "env.rewards.self_collisions.weight", "label": "自碰撞（惩罚）", "type": "number",
+         "default": -1.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "身体部件互相穿插惩罚。"},
+        {"key": "env.rewards.head_pose_tracking.weight", "label": "头部姿态跟踪", "type": "number",
+         "default": 2.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "跟随头部姿态目标。"},
+        {"key": "env.rewards.body_pose_tracking.weight", "label": "身体姿态跟踪", "type": "number",
+         "default": 0.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "跟随身体姿态目标。"},
+        {"key": "env.rewards.head_pose_bias.weight", "label": "头部偏置", "type": "number",
+         "default": 0.0, "min": -10.0, "max": 10.0, "step": 0.1, "help": "可选的头部偏置项，默认关闭。"},
+    ]},
+    {"id": "randomization", "title": "域随机化", "params": [
+        {"key": "env.events.push_robot.params.velocity_range.x", "label": "推力范围 X (m/s)", "type": "range",
+         "default": [-0.3, 0.3], "min": -2.0, "max": 2.0, "step": 0.05, "help": "每次重置施加的前后向扰动。"},
+        {"key": "env.events.push_robot.params.velocity_range.y", "label": "推力范围 Y (m/s)", "type": "range",
+         "default": [-0.3, 0.3], "min": -2.0, "max": 2.0, "step": 0.05, "help": "每次重置施加的左右向扰动。"},
+        {"key": "env.events.foot_friction.params.ranges", "label": "脚底摩擦系数", "type": "range",
+         "default": [0.7, 1.3], "min": 0.1, "max": 3.0, "step": 0.05, "help": "不同地面摩擦，增强鲁棒性。"},
+        {"key": "env.events.encoder_bias.params.bias_range", "label": "编码器偏置 (rad)", "type": "range",
+         "default": [-0.015, 0.015], "min": -0.1, "max": 0.1, "step": 0.001, "help": "模拟关节零位误差。"},
+        {"key": "env.events.randomize_com.params.ranges", "label": "质心偏移 (m)", "type": "range",
+         "default": [-0.003, 0.003], "min": -0.05, "max": 0.05, "step": 0.001, "help": "随机化躯干质心。"},
+        {"key": "env.events.randomize_mass_inertia.params.alpha_range", "label": "质量/惯量比例", "type": "range",
+         "default": [-0.02564664719377529, 0.024395082084716024], "min": -0.2, "max": 0.2, "step": 0.005,
+         "help": "按比例缩放质量与惯量。"},
+        {"key": "env.events.randomize_joint_friction.params.scale_range", "label": "关节摩擦比例", "type": "range",
+         "default": [0.9, 1.1], "min": 0.5, "max": 1.5, "step": 0.01, "help": "缩放关节摩擦。"},
+        {"key": "env.events.randomize_armature.params.ranges", "label": "电枢比例", "type": "range",
+         "default": [0.9, 1.1], "min": 0.5, "max": 1.5, "step": 0.01, "help": "缩放转子惯量（电枢）。"},
+    ]},
+]
+PARAM_GROUPS = copy.deepcopy(_PARAM_GROUPS)
+PARAM_BY_KEY = {p["key"]: p for group in PARAM_GROUPS for p in group["params"]}
+
+
+def schema_for(recipe_id):
+    if not isinstance(recipe_id, str) or recipe_id not in RECIPE_BY_ID:
+        raise StudioError("未知训练配方")
+    return {"recipe_id": recipe_id, "groups": copy.deepcopy(PARAM_GROUPS)}
+
+
+def validate_overrides(overrides):
+    if overrides is None:
+        return {}
+    if not isinstance(overrides, dict):
+        raise StudioError("overrides 必须是 JSON 对象")
+    if len(overrides) > len(PARAM_BY_KEY):
+        raise StudioError("overrides 参数过多")
+    result = {}
+    for key, value in overrides.items():
+        spec = PARAM_BY_KEY.get(key) if isinstance(key, str) else None
+        if spec is None:
+            raise StudioError(f"未知训练参数：{key!r}")
+        kind = spec["type"]
+        if kind == "number":
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise StudioError(f"{spec['label']} 必须是有限数字")
+            if not spec["min"] <= value <= spec["max"]:
+                raise StudioError(f"{spec['label']} 必须在 {spec['min']}–{spec['max']} 之间")
+            if spec.get("integer"):
+                if isinstance(value, float) and not value.is_integer():
+                    raise StudioError(f"{spec['label']} 必须是整数")
+                result[key] = int(value)
+            else:
+                result[key] = float(value)
+        elif kind == "range":
+            if (not isinstance(value, (list, tuple)) or len(value) != 2
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in value)):
+                raise StudioError(f"{spec['label']} 需要两个有限数字")
+            low, high = float(value[0]), float(value[1])
+            if low > high:
+                raise StudioError(f"{spec['label']} 的最小值不能大于最大值")
+            if not spec["min"] <= low <= spec["max"] or not spec["min"] <= high <= spec["max"]:
+                raise StudioError(f"{spec['label']} 必须在 {spec['min']}–{spec['max']} 之间")
+            result[key] = [low, high]
+        elif kind == "select":
+            allowed = [option["value"] for option in spec["options"]]
+            if value not in allowed:
+                raise StudioError(f"{spec['label']} 必须是 {allowed} 之一")
+            result[key] = value
+        elif kind == "vector":
+            if (not isinstance(value, (list, tuple)) or len(value) != spec["length"]
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in value)):
+                raise StudioError(f"{spec['label']} 需要 {spec['length']} 个整数")
+            items = []
+            for v in value:
+                if isinstance(v, float) and not v.is_integer():
+                    raise StudioError(f"{spec['label']} 需要整数")
+                n = int(v)
+                if not spec["min"] <= n <= spec["max"]:
+                    raise StudioError(f"{spec['label']} 每项必须在 {spec['min']}–{spec['max']} 之间")
+                items.append(n)
+            result[key] = items
+    return result
+
+
 def validate_profile(profile):
     if profile is None:
         return None

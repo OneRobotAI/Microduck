@@ -59,11 +59,14 @@ class ValidationTests(unittest.TestCase):
         run = {"id": "abc123", "recipe_id": "hd1910-flat", "task_id": "Mjlab-Velocity-Flat-MicroDuck-HD1910",
                "config": validate_config({}, "smoke")}
         argv = build_train_argv(run, Path("/engine"), Path("/engine/logs/rsl_rl/microduck_hd1910_velocity/2026_studio_source/model_4.pt"))
-        self.assertEqual(argv[:4], ["uv", "run", "--frozen", "--no-sync"])
-        self.assertIn("--agent.load-run", argv)
-        self.assertEqual(argv[argv.index("--agent.load-run") + 1], "^2026_studio_source$")
-        self.assertEqual(argv[argv.index("--agent.load-checkpoint") + 1], r"^model_4\.pt$")
-        self.assertEqual(argv[argv.index("--agent.resume") + 1], "True")
+        self.assertEqual(argv[:7], ["uv", "run", "--frozen", "--no-sync", "--offline", "python", "-m"])
+        self.assertIn("mjlab_microduck.studio_train", argv)
+        self.assertIn("--resume", argv)
+        self.assertEqual(argv[argv.index("--load-run") + 1], "^2026_studio_source$")
+        self.assertEqual(argv[argv.index("--load-checkpoint") + 1], r"^model_4\.pt$")
+        self.assertEqual(argv[argv.index("--num-envs") + 1], "64")
+        self.assertEqual(argv[argv.index("--iterations") + 1], "5")
+        self.assertEqual(argv[argv.index("--learning-rate") + 1], "0.001")
         self.assertNotIn("--hf-jobs", argv)
 
     def test_command_builder_itself_rejects_injected_numeric_values(self):

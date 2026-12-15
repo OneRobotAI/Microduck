@@ -13,6 +13,7 @@ import tyro
 from rsl_rl.runners import OnPolicyRunner
 
 from mjlab.envs import ManagerBasedRlEnv
+from mjlab_microduck.agent_config import apply_saved_agent_cfg
 from mjlab.rl import RslRlVecEnvWrapper
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
 from mjlab.tasks.tracking.mdp import MotionCommandCfg
@@ -186,6 +187,7 @@ def run_export(task_id: str, cfg: ExportConfig):
                 f"[INFO]: Loading checkpoint: {checkpoint_name} (run: {run_id}, {cached_str})"
             )
         log_dir = resume_path.parent
+        apply_saved_agent_cfg(agent_cfg, resume_path)
 
     if cfg.num_envs is not None:
         env_cfg.scene.num_envs = cfg.num_envs

@@ -99,6 +99,7 @@ def main():
     from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
     from mjlab.utils.torch import configure_torch_backends
     from mjlab.utils.wrappers import VideoRecorder
+    from mjlab_microduck.agent_config import apply_saved_agent_cfg
 
     if not torch.cuda.is_available():
         raise RuntimeError("Real evaluation requires CUDA")
@@ -127,6 +128,7 @@ def main():
         cfg.viewer.elevation = -15.
         cfg.viewer.azimuth = 135.
     agent_cfg = load_rl_cfg(args.task_id)
+    apply_saved_agent_cfg(agent_cfg, args.checkpoint_file)
     env = ManagerBasedRlEnv(cfg=cfg, device="cuda:0", render_mode="rgb_array")
     try:
         raw_env = env

@@ -43,7 +43,7 @@ class LinuxProcessTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def launch(self, script):
-        def argv(run, _root, _checkpoint):
+        def argv(run, _root, _checkpoint, _overrides=None):
             return [sys.executable, "-u", "-c", script(run) if callable(script) else script]
         with patch("training_studio.service.build_train_argv", side_effect=argv):
             return self.service.create_run({"recipe_id": "hd1910-flat", "kind": "smoke"})

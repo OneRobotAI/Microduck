@@ -2,7 +2,7 @@
 
 小鸭子的可视化训练工作台。默认使用推荐参数，进阶设置可以展开；支持训练曲线、三维模型、检查点评估回放、暂停/继续、实验比较和成果导出。
 
-界面沿用机器人中控 Studio 的浅灰配色、鸭子标识、黑色按钮和手机底部导航。
+界面采用 OneRobot 的浅色 slate 底、青色强调和 OneRobot 标识，保留黑色主按钮与手机底部导航；三维模型和训练流程不变。
 
 动作实验室提供「训练配方」和「预训练模型」两个页签。现成模型目录固定收录官方 V8 集合的 10 个 XL330 模型及 kissqy V167 的 10 个 HD1910 模型，显示来源、硬件、版本、许可和上游获取地址。这里不自动安装、评估或续训外部 ONNX，也不将它们记录成本机实验；新建配方实验仍从零训练。部分社区权重只能从作者完整固件发布包取得。
 
@@ -65,9 +65,21 @@ ssh -N -L 8093:127.0.0.1:8093 用户名@云电脑地址
 | 继续 | 暂停状态使用原进程继续；停止/完成状态从选定检查点新建实验并记录来源 |
 | 停止 | 结束拥有的训练进程，保留已完成写入的检查点；不保证保存尚未写入的迭代 |
 | 评估 | 训练停止后，对选定检查点运行有步数上限的推理并生成视频 |
-| 导出 | 调用引擎 `scripts/export.py`，保留其内置观测归一化，并打包 ONNX、检查点、配置及来源记录 |
+| 导出 | 真实模式调用引擎 `scripts/export.py` 导出 ONNX（保留内置观测归一化），再用 `mjlab_microduck.studio_contract` 生成部署合同，打包成可直接导入机器人 Studio 的 `policy-studio.zip`；同时保留含检查点、配置和来源的 `policy-bundle.zip` |
 
 暂停仍占用显存，**不会自动关停云电脑或停止平台计费**。同一服务一次只执行一个训练、评估或导出操作。重新启动服务会将未结束的旧任务标记为中断，不凭记录中的 PID 操作其他进程。
+
+## 参数调整
+
+新建和续训窗口的「进阶参数」由 `GET /api/schema?recipe=<id>` 驱动，分 PPO、网络、奖励、随机化四组共 36 项；学习率等基础项仍在主表单。每项带类型、范围、默认值，以及随配方变化的推荐值；收起后只显示改动摘要。
+
+参数以扁平键提交（如 `agent.algorithm.entropy_coef`、`env.rewards.track_linear_velocity.weight`），服务端按同一份 schema 逐项校验类型、范围和枚举。真实训练会把合并了动作目标的参数写入 run 目录的 `overrides.json`，由引擎侧的 `mjlab_microduck.studio_train` 在内存中修改 `TrainConfig` 后启动，不依赖 tyro 对嵌套 dict 的覆盖行为。参数属于短试跑匹配条件：改动后必须用相同参数重新完成 64 环境、5 轮短试跑。
+
+## 导入机器人 Studio
+
+真实模式导出的 `exports/<检查点>/policy-studio.zip` 含 `policy.onnx`、`manifest.json`、`deployment-contract.json` 和 `model-info.json`，对应机器人中控「导入模型」接受的布局。合同声明 61 维观测、14 维动作、50 Hz、HD1910 关节顺序、Home 位姿、驱动参数 SHA256 和动作过滤设置；服务端在打包前按与 `studio/model_package.py` 相同的规则预检，导入时仍以中控和 `robotd validate-policy` 为准。演示模式只生成标注清楚的记录包，不含可部署权重。
+
+打包逻辑在 `training_studio/deploy_package.py`；合同由训练引擎的 `mjlab_microduck/studio_contract.py` 从实际环境配置生成，避免手写常量漂移。
 
 ## 档案与结果
 
@@ -75,7 +87,7 @@ ssh -N -L 8093:127.0.0.1:8093 用户名@云电脑地址
 
 服务记录默认在 `state/runs/<id>/`，引擎原始日志和 PT 检查点仍在 `../training/logs/rsl_rl/`。备份或迁移时保留这两处；界面记录引用引擎检查点的原路径。导出的 ZIP 可单独保存，但本版没有“上传 ZIP 恢复训练”入口。
 
-平衡任务使用独立的 `microduck_hd1910_balance` 实验目录，并把 `skill.json` 用于训练、续训、评估和导出。导出包包含命令约定。虽然策略仍是 61 维观测、14 维动作、50 Hz，它的命令槽位含义已经改变，现有行走部署端需要适配阶段调度；单脚平衡尚未完成真机验证。
+平衡任务使用独立的 `microduck_hd1910_balance` 实验目录，并把 `skill.json` 用于训练、续训、评估和导出。导出包包含命令约定。虽然策略仍是 61 维观测、14 维动作、50 Hz，它的命令槽位含义已经改变，现有行走部署端需要适配阶段调度；单脚平衡尚未完成真机验证。`policy-studio.zip` 的合同槽位为 `balance`，完整周期调度仍以 `policy-bundle.zip` 里的 `command-contract.json` 和 `skill.json` 为准。
 
 单脚平衡已完成左右两组真实 GPU 短试跑、8 次评估和 ONNX 一致性检查。当前 5 轮策略成功率为 0/8，只证明链路可用。详见 [动作实验室验收](docs/action-lab-verification.md)。社区动作配方库的定位和贡献流程见 [设计说明](docs/action-lab-design.md#后续定位社区动作配方库)，分享与自动安装尚未实现。
 

@@ -50,7 +50,7 @@ export function filterRecipes(recipes=[],{query='',category='全部'}={}) {
   return recipes.filter(recipe=>{const catalog=recipeCatalog(recipe),text=[recipeTitle(recipe),recipe.description||'',catalog.category,...catalog.tags].join(' ').toLocaleLowerCase();return (category==='全部'||catalog.category===category)&&terms.every(term=>text.includes(term));});
 }
 export function runDraft(run) {
-  return {recipe_id:run.recipe_id,config:run.kind==='smoke'?{seed:run.config.seed,learning_rate:run.config.learning_rate}:{...run.config},profile:run.profile,kind:run.kind==='smoke'&&run.status==='completed'?'train':'smoke',...(run.skill?{skill:{...run.skill}}:{})};
+  return {recipe_id:run.recipe_id,config:run.kind==='smoke'?{seed:run.config.seed,learning_rate:run.config.learning_rate}:{...run.config},profile:run.profile,kind:run.kind==='smoke'&&run.status==='completed'?'train':'smoke',...(run.skill?{skill:{...run.skill}}:{}),...(run.overrides&&Object.keys(run.overrides).length?{overrides:{...run.overrides}}:{})};
 }
 export function evaluationStats(result, demo=false) {
   if(demo||!Number.isInteger(result?.trials)||result.trials<=0||!Number.isInteger(result?.successes)||result.successes<0||result.successes>result.trials)return null;
@@ -64,9 +64,41 @@ export function effectiveConfig(form, defaults) {
   return form.kind === 'smoke' ? {...config,num_envs:64,iterations:5,save_interval:1} : config;
 }
 function canonical(value) { return JSON.stringify(value, function(key, v) {return v && typeof v==='object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v;}); }
-export function hasMatchingSmoke(runs,recipeId,mode,config,profile=null,skill=null) {
+function canonicalOverrides(value) {
+  if(!value||typeof value!=='object'||Array.isArray(value)||!Object.keys(value).length)return null;
+  return canonical(Object.fromEntries(Object.keys(value).sort().map(key=>{
+    const v=value[key];
+    return [key,Array.isArray(v)?v.map(Number):typeof v==='number'?Number(v):v];
+  })));
+}
+export function normalizeOverrides(schema, values) {
+  const overrides={},errors={};
+  for(const group of schema?.groups||[]) for(const param of group.params) {
+    const raw=values?.[param.key],key=param.key;
+    if(param.type==='number') {
+      const n=Number(raw);
+      if(raw===''||raw===null||raw===undefined||!Number.isFinite(n)||n<param.min||n>param.max||(param.integer&&!Number.isInteger(n))) { errors[key]=param.integer?`请输入 ${param.min}–${param.max} 的整数`:`请输入 ${param.min}–${param.max} 之间的数值`; continue; }
+      if(n!==Number(param.default))overrides[key]=n;
+    } else if(param.type==='range') {
+      const lo=Number(raw?.[0]),hi=Number(raw?.[1]);
+      if(!Number.isFinite(lo)||!Number.isFinite(hi)||lo<param.min||hi>param.max||lo>hi) { errors[key]=`下限需不大于上限，且在 ${param.min}–${param.max} 之间`; continue; }
+      if(lo!==Number(param.default?.[0])||hi!==Number(param.default?.[1]))overrides[key]=[lo,hi];
+    } else if(param.type==='select') {
+      if(!(param.options||[]).some(option=>option.value===raw)) { errors[key]='请选择一个有效选项'; continue; }
+      if(raw!==param.default)overrides[key]=raw;
+    } else if(param.type==='vector') {
+      const parts=String(raw??'').split(',').map(part=>part.trim()).filter(Boolean),nums=parts.map(Number);
+      const valid=parts.length>0&&(!param.length||nums.length===param.length)&&nums.every(n=>Number.isInteger(n)&&n>=param.min&&n<=param.max);
+      if(!valid) { errors[key]=`用逗号填写 ${param.length||'若干'} 个 ${param.min}–${param.max} 的整数`; continue; }
+      if(nums.join(',')!==(param.default||[]).join(','))overrides[key]=nums;
+    }
+  }
+  return {overrides,errors};
+}
+export function hasMatchingSmoke(runs,recipeId,mode,config,profile=null,skill=null,overrides=null) {
   const goal=s=>s?canonical({...s,lift_height_m:Number(s.lift_height_m),hold_seconds:Number(s.hold_seconds)}):null;
-  return runs.some(r=>r.recipe_id===recipeId&&r.mode===mode&&r.kind==='smoke'&&r.status==='completed'&&Number(r.config?.seed)===Number(config.seed)&&Number(r.config?.learning_rate)===Number(config.learning_rate)&&canonical(r.profile??null)===canonical(profile)&&goal(r.skill)===goal(skill));
+  const params=canonicalOverrides(overrides);
+  return runs.some(r=>r.recipe_id===recipeId&&r.mode===mode&&r.kind==='smoke'&&r.status==='completed'&&Number(r.config?.seed)===Number(config.seed)&&Number(r.config?.learning_rate)===Number(config.learning_rate)&&canonical(r.profile??null)===canonical(profile)&&goal(r.skill)===goal(skill)&&canonicalOverrides(r.overrides)===params);
 }
 export function runActions(run, environment={}) {
   const status=run?.status, ready=['stopped','completed','failed','interrupted'].includes(status);

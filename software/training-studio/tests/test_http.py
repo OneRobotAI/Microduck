@@ -82,6 +82,28 @@ class HttpTests(unittest.TestCase):
             self.assertIn("error", json.loads(body))
         self.assertEqual(self.request("POST", "/api/runs", {"kind": "shell"})[0], 400)
 
+    def test_schema_route_and_query_allowlist(self):
+        status, body, _ = self.request("GET", "/api/schema?recipe=hd1910-flat")
+        self.assertEqual(status, 200)
+        schema = json.loads(body)
+        self.assertEqual([group["id"] for group in schema["groups"]],
+                         ["ppo", "network", "rewards", "randomization"])
+        self.assertEqual(self.request("GET", "/api/schema?recipe=nope")[0], 400)
+        self.assertEqual(self.request("GET", "/api/schema")[0], 400)
+        self.assertEqual(self.request("GET", "/api/state?recipe=hd1910-flat")[0], 400)
+
+    def test_create_run_accepts_validated_overrides(self):
+        status, body, _ = self.request("POST", "/api/runs", {
+            "recipe_id": "hd1910-flat", "kind": "smoke",
+            "overrides": {"agent.algorithm.entropy_coef": 0.02}})
+        self.assertEqual(status, 201)
+        self.assertEqual(json.loads(body)["run"]["overrides"], {"agent.algorithm.entropy_coef": 0.02})
+        rejected = self.request("POST", "/api/runs", {
+            "recipe_id": "hd1910-flat", "kind": "smoke",
+            "overrides": {"agent.algorithm.gamma": 5}})
+        self.assertEqual(rejected[0], 400)
+        self.assertIn("error", json.loads(rejected[1]))
+
     def test_shared_and_static_routes_contained(self):
         self.assertEqual(self.request("GET", "/shared/duck3d.js")[0], 200)
         for path in ("/shared/app.js", "/shared/../app.js", "/%2e%2e/run.py", "/shared/vendor/%2e%2e/app.js", "/api/artifacts/missing/../run.json"):

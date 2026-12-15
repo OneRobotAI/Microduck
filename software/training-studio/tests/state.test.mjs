@@ -67,6 +67,26 @@ test('formal training requires a smoke check matching learning parameters and ar
   assert.equal(ready([{...smoke,profile}], 'flat', 'demo', defaults, {duck:{label:'D1'},schema:profile.schema}), true);
 });
 
+test('parameter overrides participate in short-run matching and drop defaults', () => {
+  const ready=feature('hasMatchingSmoke'),normalize=feature('normalizeOverrides');
+  const smoke={recipe_id:'flat',mode:'demo',kind:'smoke',status:'completed',config:{...defaults,num_envs:64,iterations:5,save_interval:1},overrides:{'agent.actor.hidden_dims':[256,128,64]}};
+  assert.equal(ready([smoke],'flat','demo',defaults,null,null,{'agent.actor.hidden_dims':[256,128,64]}),true);
+  assert.equal(ready([smoke],'flat','demo',defaults,null,null,{}),false);
+  assert.equal(ready([smoke],'flat','demo',defaults,null,null,{'agent.actor.hidden_dims':[512,256,128]}),false);
+  assert.equal(ready([{...smoke,overrides:{}}],'flat','demo',defaults,null,null,null),true);
+  const schema={groups:[{id:'g',title:'G',params:[
+    {key:'a',label:'A',type:'number',default:1,min:0,max:2,step:1,integer:true},
+    {key:'b',label:'B',type:'range',default:[-1,1],min:-2,max:2,step:.1},
+    {key:'c',label:'C',type:'select',default:'x',options:[{value:'x',label:'X'},{value:'y',label:'Y'}]},
+    {key:'d',label:'D',type:'vector',default:[8,8],length:2,min:1,max:16},
+  ]}]};
+  assert.deepEqual(normalize(schema,{a:'1',b:['-1','1'],c:'x',d:'8,8'}),{overrides:{},errors:{}});
+  assert.deepEqual(normalize(schema,{a:'2',b:['0','1.5'],c:'y',d:'4, 12'}),{overrides:{a:2,b:[0,1.5],c:'y',d:[4,12]},errors:{}});
+  const invalid=normalize(schema,{a:'3',b:['2','-2'],c:'z',d:'4.5, 20'});
+  assert.deepEqual(Object.keys(invalid.errors).sort(),['a','b','c','d']);
+  assert.deepEqual(invalid.overrides,{});
+});
+
 test('process controls send no checkpoint payload; stopped resume targets the selected checkpoint', () => {
   const payload=feature('actionPayload'),cp={id:'cp-5'};
   assert.deepEqual(payload({status:'running'},'pause',cp),{});
@@ -112,13 +132,15 @@ test('balance summaries distinguish support and lifted feet and identify the rig
   assert.equal(feature('recipeTitle')({recipe_id:balanceRecipe.id}),'HD1910 单脚平衡');
 });
 test('copy and smoke-to-training preserve the archived action goal independently', () => {
-  const run={recipe_id:balanceRecipe.id,kind:'smoke',status:'completed',config:defaults,skill:{...balanceRecipe.skill_defaults},profile:{schema:'microduck-studio-duck-profile/v1'}};
+  const run={recipe_id:balanceRecipe.id,kind:'smoke',status:'completed',config:defaults,skill:{...balanceRecipe.skill_defaults},profile:{schema:'microduck-studio-duck-profile/v1'},overrides:{'agent.algorithm.gamma':.99}};
   const draft=feature('runDraft')(run);
   assert.equal(draft.kind,'train');
   assert.deepEqual(draft.skill,run.skill);
+  assert.deepEqual(draft.overrides,run.overrides);
   draft.skill.support_side='right';
   assert.equal(run.skill.support_side,'left');
   assert.deepEqual(draft.config,{seed:42,learning_rate:.001});
+  assert.equal(Object.hasOwn(feature('runDraft')({...run,recipe_id:'hd1910-flat',skill:undefined,overrides:{}}),'overrides'),false);
   assert.equal(Object.hasOwn(feature('runDraft')({...run,recipe_id:'hd1910-flat',skill:undefined}),'skill'),false);
 });
 test('evaluation evidence never treats missing or demonstration counts as physical success', () => {

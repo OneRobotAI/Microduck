@@ -18,26 +18,35 @@ def experiment_for(run):
     return recipe["experiment_name"]
 
 
-def build_train_argv(run, training_root, checkpoint=None):
+def train_overrides(run):
+    result = dict(run.get("overrides") or {})
+    skill = validate_skill(run.get("recipe_id"), run.get("skill"))
+    if skill is not None:
+        result["env.commands.twist.support_side"] = skill["support_side"]
+        result["env.commands.twist.lift_height_m"] = float(skill["lift_height_m"])
+        result["env.commands.twist.hold_seconds"] = float(skill["hold_seconds"])
+    return result
+
+
+def build_train_argv(run, training_root, checkpoint=None, overrides_path=None):
     experiment = experiment_for(run)
     cfg = recipe_config(run["recipe_id"], run["config"], run.get("kind", "train"))
-    skill = validate_skill(run["recipe_id"], run.get("skill"))
-    argv = ["uv", "run", "--frozen", "--no-sync", "--offline", "train", run["task_id"],
-            "--env.scene.num-envs", str(cfg["num_envs"]), "--agent.max-iterations", str(cfg["iterations"]),
-            "--agent.save-interval", str(cfg["save_interval"]), "--agent.seed", str(cfg["seed"]),
-            "--agent.algorithm.learning-rate", str(cfg["learning_rate"]), "--agent.logger", "tensorboard",
-            "--agent.run-name", "studio_" + run["id"]]
-    if skill is not None:
-        argv += ["--env.commands.twist.support-side", skill["support_side"],
-                 "--env.commands.twist.lift-height-m", str(skill["lift_height_m"]),
-                 "--env.commands.twist.hold-seconds", str(skill["hold_seconds"])]
+    validate_skill(run["recipe_id"], run.get("skill"))
+    argv = ["uv", "run", "--frozen", "--no-sync", "--offline", "python", "-m",
+            "mjlab_microduck.studio_train", run["task_id"],
+            "--experiment-name", experiment, "--run-name", "studio_" + run["id"],
+            "--num-envs", str(cfg["num_envs"]), "--iterations", str(cfg["iterations"]),
+            "--save-interval", str(cfg["save_interval"]), "--seed", str(cfg["seed"]),
+            "--learning-rate", str(cfg["learning_rate"])]
+    if overrides_path is not None:
+        argv += ["--overrides-json", str(overrides_path)]
     if checkpoint is not None:
         checkpoint = Path(checkpoint).resolve()
         log_root = (Path(training_root) / "logs" / "rsl_rl" / experiment).resolve()
         if checkpoint.parent.parent != log_root or not re.fullmatch(r"model_\d+\.pt", checkpoint.name):
             raise StudioError("检查点不属于当前引擎实验目录")
-        argv += ["--agent.resume", "True", "--agent.load-run", "^" + re.escape(checkpoint.parent.name) + "$",
-                 "--agent.load-checkpoint", "^" + re.escape(checkpoint.name) + "$"]
+        argv += ["--resume", "--load-run", "^" + re.escape(checkpoint.parent.name) + "$",
+                 "--load-checkpoint", "^" + re.escape(checkpoint.name) + "$"]
     return argv
 
 

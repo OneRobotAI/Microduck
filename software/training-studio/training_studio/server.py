@@ -7,7 +7,7 @@ import re
 import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from .config import StudioError
 
@@ -166,9 +166,9 @@ def create_server(service, host="127.0.0.1", port=8093, *, web_root=None, shared
 
         def _dispatch(self):
             parsed = urlsplit(self.path)
-            if parsed.scheme or parsed.netloc or parsed.query:
-                raise StudioError("请求路径无效")
             path = unquote(parsed.path)
+            if parsed.scheme or parsed.netloc or (parsed.query and path != "/api/schema"):
+                raise StudioError("请求路径无效")
             if "\x00" in path:
                 raise StudioError("请求路径无效")
             api = path.startswith("/api/")
@@ -181,6 +181,9 @@ def create_server(service, host="127.0.0.1", port=8093, *, web_root=None, shared
                     return self._json(200, service.refresh_environment())
                 if path == "/api/resources":
                     return self._json(200, service.resources())
+                if path == "/api/schema":
+                    recipe = (parse_qs(parsed.query).get("recipe") or [None])[0]
+                    return self._json(200, service.schema(recipe))
                 match = re.fullmatch(r"/api/runs/([a-f0-9]{12})", path)
                 if match:
                     return self._json(200, service.get_run(match[1]))

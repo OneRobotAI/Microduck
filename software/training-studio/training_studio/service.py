@@ -17,12 +17,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from .commands import ANSI, EXPERIMENT, build_train_argv, experiment_for, parse_metric
-from .config import (RECIPES, RECIPE_BY_ID, StudioError, recipe_config,
-                     skill_command_contract, validate_profile, validate_skill)
+from .commands import ANSI, EXPERIMENT, build_train_argv, experiment_for, parse_metric, train_overrides
+from .config import (RECIPES, RECIPE_BY_ID, StudioError, recipe_config, schema_for,
+                     skill_command_contract, validate_overrides, validate_profile, validate_skill)
 from .environment import inspect_environment, runtime_environment
 from .resources import ResourceMonitor
 from .pretrained import pretrained_models
+from . import deploy_package
 
 
 ACTIVE = {"starting", "running", "paused", "stopping"}
@@ -32,7 +33,7 @@ MAX_METRICS = 2000
 CHECKPOINT_STABLE_SECONDS = 1.0
 
 
-def smoke_family(recipe_id, mode, config, profile, skill=None):
+def smoke_family(recipe_id, mode, config, profile, skill=None, overrides=None):
     """Full archived profile equality; only parallelism/length/save cadence are excluded."""
     def normalize(value):
         if isinstance(value, dict):
@@ -44,7 +45,8 @@ def smoke_family(recipe_id, mode, config, profile, skill=None):
         return value
     return json.loads(json.dumps({"recipe_id": recipe_id, "mode": mode, "seed": config["seed"],
                                   "learning_rate": config["learning_rate"], "profile": normalize(profile),
-                                  "skill": validate_skill(recipe_id, skill)},
+                                  "skill": validate_skill(recipe_id, skill),
+                                  "overrides": normalize(overrides or {})},
                                  sort_keys=True, ensure_ascii=False, allow_nan=False))
 
 
@@ -159,6 +161,9 @@ class StudioService:
         with self._condition:
             return self._public(self._get(run_id))
 
+    def schema(self, recipe_id):
+        return schema_for(recipe_id)
+
     def child_pid(self, run_id):
         with self._condition:
             child = self._children.get(run_id)
@@ -226,7 +231,7 @@ class StudioService:
             raise StudioError("已有任务占用训练资源；暂停任务仍占用资源。", 409)
 
     def create_run(self, payload, *, parent=None, checkpoint=None):
-        if not isinstance(payload, dict) or set(payload) - {"name", "recipe_id", "kind", "config", "profile", "skill"}:
+        if not isinstance(payload, dict) or set(payload) - {"name", "recipe_id", "kind", "config", "profile", "skill", "overrides"}:
             raise StudioError("任务请求包含未知字段或格式无效")
         recipe_id = payload.get("recipe_id", "hd1910-flat")
         if not isinstance(recipe_id, str) or recipe_id not in RECIPE_BY_ID:
@@ -236,6 +241,7 @@ class StudioService:
         config = recipe_config(recipe_id, payload.get("config", {}), kind)
         profile = validate_profile(payload.get("profile"))
         skill = validate_skill(recipe_id, payload.get("skill"))
+        overrides = validate_overrides(payload.get("overrides"))
         name = payload.get("name") or (recipe["title"] + (" · 冒烟测试" if kind == "smoke" else " · 训练"))
         if not isinstance(name, str) or not name.strip() or len(name) > 100 or any(ord(c) < 32 for c in name):
             raise StudioError("任务名称最多 100 字，不能包含控制字符")
@@ -243,9 +249,9 @@ class StudioService:
             self._ensure_available()
             if not self._environment["ready"]:
                 raise StudioError("真实训练环境未就绪", 409, self.environment())
-            family = smoke_family(recipe_id, self.mode, config, profile, skill)
+            family = smoke_family(recipe_id, self.mode, config, profile, skill, overrides)
             if kind == "train" and not any(r["kind"] == "smoke" and r["status"] == "completed" and
-                                            json.dumps(smoke_family(r["recipe_id"], r["mode"], r["config"], r.get("profile"), r.get("skill")), sort_keys=True) == json.dumps(family, sort_keys=True)
+                                            json.dumps(smoke_family(r["recipe_id"], r["mode"], r["config"], r.get("profile"), r.get("skill"), r.get("overrides")), sort_keys=True) == json.dumps(family, sort_keys=True)
                                             for r in self._runs.values()):
                 raise StudioError("请先用同一配方、动作目标、随机种子、学习率和鸭子档案完成 64 环境、5 轮短试跑。", 409)
             run_id = uuid.uuid4().hex[:12]
@@ -253,7 +259,7 @@ class StudioService:
             run = {"id": run_id, "name": name.strip(), "recipe_id": recipe_id, "task_id": recipe["task_id"],
                    "kind": kind, "mode": self.mode, "status": "starting", "phase": "启动子进程",
                    "created_at": now(), "updated_at": now(), "config": config,
-                   "experiment_name": recipe["experiment_name"], "skill": skill,
+                   "experiment_name": recipe["experiment_name"], "skill": skill, "overrides": overrides,
                    "progress": {"iteration": start_iteration, "total": start_iteration + config["iterations"], "elapsed_seconds": 0},
                    "metrics": [], "checkpoints": [], "logs": [], "artifacts": []}
             run["smoke_family"] = family
@@ -276,7 +282,13 @@ class StudioService:
                         "--interval", str(self.demo_interval), "--start-iteration", str(start_iteration)]
                 cwd = Path(__file__).parent
             else:
-                argv = build_train_argv(run, self.training_root, checkpoint.get("engine_path") if checkpoint else None)
+                overrides_path = None
+                applied = train_overrides(run)
+                if applied:
+                    self._run_dir(run_id).mkdir(parents=True, exist_ok=True)
+                    overrides_path = self._run_dir(run_id) / "overrides.json"
+                    atomic_json(overrides_path, applied)
+                argv = build_train_argv(run, self.training_root, checkpoint.get("engine_path") if checkpoint else None, overrides_path)
                 cwd = self.training_root
             self._runs[run_id] = run
             self._active = run_id
@@ -575,7 +587,8 @@ class StudioService:
                 raise StudioError("当前任务无法恢复", 409)
             checkpoint = self._checkpoint(run, payload)
             return self.create_run({"name": run["name"][:95] + " · 续训", "recipe_id": run["recipe_id"], "kind": run["kind"],
-                                    "config": run["config"], "profile": run.get("profile"), "skill": run.get("skill")}, parent=run, checkpoint=checkpoint)
+                                    "config": run["config"], "profile": run.get("profile"), "skill": run.get("skill"),
+                                    "overrides": run.get("overrides") or {}}, parent=run, checkpoint=checkpoint)
 
     def _terminate(self, child):
         with self._process_lock(child):
@@ -771,6 +784,7 @@ class StudioService:
                 export_folder = folder / "exports" / suffix
                 export_folder.mkdir(parents=True, exist_ok=True)
                 policy = export_folder / "policy.onnx"
+                studio_relative = None
                 if self.mode == "real":
                     argv = ["uv", "run", "--frozen", "--no-sync", "--offline", "python", "scripts/export.py", run["task_id"],
                             "--checkpoint-file", checkpoint["engine_path"], "--onnx-file", str(policy), "--num-envs", "1"]
@@ -781,6 +795,26 @@ class StudioService:
                         raise RuntimeError("引擎未生成 ONNX 文件")
                     provenance["onnx_normalizer"] = "engine scripts/export.py runner.export_policy_to_onnx (built-in observation normalizer)"
                     provenance["checkpoint_sha256"] = self._sha256(Path(checkpoint["engine_path"]))
+                    contract_path = export_folder / "deployment-contract.json"
+                    self._operation_child(run, ["uv", "run", "--frozen", "--no-sync", "--offline", "python", "-m",
+                                                "mjlab_microduck.studio_contract", run["task_id"], "--out", str(contract_path)])
+                    try:
+                        contract = json.loads(contract_path.read_text(encoding="utf-8"))
+                        files = deploy_package.build_package(
+                            contract, policy.read_bytes(), name=run["name"],
+                            description=f"{RECIPE_BY_ID[run['recipe_id']]['title']} · 检查点 {checkpoint['name']}",
+                            source={"checkpoint": checkpoint["name"],
+                                    "training_iteration": checkpoint.get("iteration")})
+                    except (OSError, ValueError) as exc:
+                        raise RuntimeError(f"部署包自检失败：{exc}") from None
+                    studio_relative = f"exports/{suffix}/policy-studio.zip"
+                    deploy_package.write_zip(folder / studio_relative, files)
+                    provenance["studio_package"] = {
+                        "file": "policy-studio.zip",
+                        "files": sorted(files),
+                        "onnx_sha256": hashlib.sha256(policy.read_bytes()).hexdigest(),
+                        "validated": "local deploy_package checks; run robotd validate-policy before installing",
+                    }
                 else:
                     provenance["warning"] = "DEMO：仅配置、档案和文本检查点；没有 PT/ONNX 权重，不可部署。"
                 relative = f"exports/{suffix}/{'demo-records' if self.mode == 'demo' else 'policy-bundle'}.zip"
@@ -807,6 +841,9 @@ class StudioService:
                         archive.write(self.artifact_path(run_id, checkpoint["relative_path"]), "checkpoint/" + checkpoint["name"])
                 outputs = [relative]
                 url = self._artifact_url(run_id, relative)
+                if studio_relative:
+                    outputs.append(studio_relative)
+                    url = self._artifact_url(run_id, studio_relative)
                 property_name = "export_url"
             with self._condition:
                 for item in outputs:
