@@ -4,6 +4,14 @@
 
 基于 MicroDuck的开源机器人学习、实践与二次开发项目，持续跟进上游技术更新。
 
+## MicroDuck FT R4.1 整机模型（URDF）
+
+<img src="URDF/MicroDuck_FT_R4.1/preview.png" alt="MicroDuck FT R4.1 A 版散热上壳整机预览" width="360">
+
+模型包含 15 个连杆和 14 个旋转关节，双腿各 5 个，头颈 4 个。可用于查看整机结构、检查关节运动和搭建仿真场景。
+
+[下载完整模型 ZIP](https://github.com/OneRobotAI/Microduck/releases/download/urdf-ft-r4.1/MicroDuck_FT_R4.1_Vent_A_URDF.zip) · [查看模型与使用说明](URDF/MicroDuck_FT_R4.1/)
+
 ## 加入 OneRobotAI 机器人社区
 
 欢迎广大机器人爱好者、高校师生及开发者一起交流学习。
