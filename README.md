@@ -4,6 +4,15 @@
 
 基于 MicroDuck的开源机器人学习、实践与二次开发项目，持续跟进上游技术更新。
 
+## 拼装与训练
+
+| [Microduck 拼装工作室](https://github.com/OneRobotAI/Microduck_Assembly) | [Microduck 训练平台](https://github.com/OneRobotAI/Microduck_Training) |
+| --- | --- |
+| 在浏览器中拖动 3D 零件，练习整机拼装、舵机接线和螺丝安装。 | 体验免 GPU 演示，或连接本地 GPU 和远程服务器进行训练。 |
+| [在线拼装](https://onerobotai.github.io/Microduck_Assembly/) · [拼装教程](https://github.com/OneRobotAI/Microduck_Assembly#readme) | [训练台使用说明](https://github.com/OneRobotAI/Microduck_Training/tree/main/software/training-studio#readme) · [Windows 准备步骤](https://github.com/OneRobotAI/Microduck_Training/blob/main/software/training-studio/docs/local-smoke.md) |
+
+两个项目以 Git 子模块收录。首次下载全部源码时运行 `git clone --recurse-submodules https://github.com/OneRobotAI/Microduck.git`。已经克隆主仓库的用户可在更新后运行 `git submodule update --init --recursive`。
+
 ## MicroDuck FT R4.1 整机模型（URDF）
 
 <img src="URDF/MicroDuck_FT_R4.1/preview.png" alt="MicroDuck FT R4.1 A 版散热上壳整机预览" width="360">

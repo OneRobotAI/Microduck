@@ -1,0 +1,6 @@
+[submodule "Microduck_Assembly"]
+	path = Microduck_Assembly
+	url = https://github.com/OneRobotAI/Microduck_Assembly.git
+[submodule "Microduck_Training"]
+	path = Microduck_Training
+	url = https://github.com/OneRobotAI/Microduck_Training.git
