@@ -1,0 +1,27 @@
+name: Publish MicroDuck 1220Plus once
+on:
+  push:
+    branches: ['release/1220Plus']
+    paths: ['.github/workflows/publish-1220plus.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'OneRobotAI/Microduck'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify pinned package and publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: OneRobotAI/Microduck
+        run: |
+          set -eu
+          source_commit=5c92fea9c2872c9e70411b4822d0129c131e369a
+          for f in Install.cmd README.txt pack.py MicroDuck_1220Plus.py; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/1220Plus/$f?ref=$source_commit" > "$f"
+          done
+          python3 -m py_compile MicroDuck_1220Plus.py
+          python3 pack.py
+          echo '492655cbb8b0be5ba30e99aa3b049ac5bf6419f8172fa8b6cfd208db3cd84538  MicroDuck-1220Plus.zip' > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gh release create 1220Plus MicroDuck-1220Plus.zip SHA256SUMS --target "$source_commit" --title 'MicroDuck 1220Plus · 板载语音对话' --notes-file README.txt --prerelease --latest=false
