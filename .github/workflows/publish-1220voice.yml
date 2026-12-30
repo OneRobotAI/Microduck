@@ -1,0 +1,32 @@
+name: Publish MicroDuck 1220Voice once
+on:
+  push:
+    branches: ['release/1220Voice']
+    paths: ['.github/workflows/publish-1220voice.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'OneRobotAI/Microduck'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify pinned package and publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: OneRobotAI/Microduck
+        run: |
+          set -eu
+          source_commit=4850df6d0ea1ac2d5589b1d2017e8c0f1a15953d
+          for f in Install.cmd README.txt pack.py MicroDuck_1220Voice.py; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/1220Voice/$f?ref=$source_commit" > "$f"
+          done
+          python3 -m py_compile MicroDuck_1220Voice.py
+          python3 pack.py
+          echo '8b92d062f2a8229fcf99157e5e37f2253db7c5570e8ef6fec330bb1acfc814b4  MicroDuck-1220Voice.zip' > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          id=$(gh api "repos/$GH_REPO/releases/tags/1220Plus" --jq '.id')
+          gh release upload 1220Plus MicroDuck-1220Voice.zip SHA256SUMS --clobber
+          gh api --method PATCH "repos/$GH_REPO/releases/$id" -f tag_name=1220Voice -f target_commitish="$source_commit" -f name='MicroDuck 1220Voice · 板载语音对话' -F body=@README.txt -F prerelease=true -f make_latest=false --silent
+          gh release download 1220Voice -p MicroDuck-1220Voice.zip -D verify
+          (cd verify && sha256sum -c ../SHA256SUMS)
+          gh release delete-asset 1220Voice MicroDuck-1220Plus.zip -y
